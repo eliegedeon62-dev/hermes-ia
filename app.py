@@ -543,6 +543,52 @@ with onglet_assistant:
                         st.toast(_msg_v)
                     else:
                         st.warning(_msg_v)
+with onglet_docs:
+    import io
+
+    st.subheader("Importer des documents (session en ligne)")
+    st.caption(
+        "Les fichiers importés restent uniquement dans ta session actuelle et ne sont pas enregistrés sur le serveur."
+    )
+
+    docs_cloud = st.file_uploader(
+        "Choisis un ou plusieurs fichiers (TXT, MD, PDF, DOCX)",
+        type=["txt", "md", "pdf", "docx"],
+        accept_multiple_files=True,
+        key="docs_cloud_upload",
+    )
+
+    st.session_state.setdefault("docs_cloud_texte", {})
+
+    if docs_cloud:
+        for f in docs_cloud:
+            ext = f.name.rsplit(".", 1)[-1].lower()
+            texte = ""
+            if ext in ("txt", "md"):
+                texte = f.getvalue().decode("utf-8", errors="ignore")
+            elif ext == "pdf":
+                try:
+                    from pypdf import PdfReader
+
+                    lecteur = PdfReader(io.BytesIO(f.getvalue()))
+                    texte = "\n".join((p.extract_text() or "") for p in lecteur.pages)
+                except Exception as e:
+                    texte = f"[Erreur lecture PDF : {e}]"
+            elif ext == "docx":
+                try:
+                    from docx import Document
+
+                    doc = Document(io.BytesIO(f.getvalue()))
+                    texte = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
+                except Exception as e:
+                    texte = f"[Erreur lecture DOCX : {e}]"
+            st.session_state["docs_cloud_texte"][f.name] = texte
+
+    if st.session_state["docs_cloud_texte"]:
+        st.success(f"{len(st.session_state['docs_cloud_texte'])} document(s) chargé(s) en mémoire.")
+        for nom_doc, contenu_doc in st.session_state["docs_cloud_texte"].items():
+            with st.expander(f"📄 {nom_doc} ({len(contenu_doc)} caractères)"):
+                st.text(contenu_doc[:2000] + ("..." if len(contenu_doc) > 2000 else ""))
 
     _hermes_scroll_bas()
     invite = st.chat_input("Écris ta demande à Hermes IA...")
