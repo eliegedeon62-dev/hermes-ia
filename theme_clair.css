@@ -1,107 +1,50 @@
-/* === THEME CLAIR - HERMES IA === */
-html, body,
-.stApp,
-[data-testid="stApp"],
-[data-testid="stAppViewContainer"],
-[data-testid="stMain"],
-[data-testid="stHeader"],
-[data-testid="stBottom"],
-[data-testid="stBottom"] > div,
-[data-testid="stBottom"] > div > div,
-section.main {
+/* === CORRECTION BOUTONS, ENCART CLOUD ET UPLOAD EN MODE CLAIR === */
+[data-testid="stSidebar"] .stButton > button,
+[data-testid="stSidebar"] .stDownloadButton > button,
+[data-testid="stSidebar"] button[kind="secondary"],
+[data-testid="stSidebar"] button[kind="primary"] {
+    background-color: #ffffff !important;
+    background-image: none !important;
+    color: #0f172a !important;
+    border: 1px solid #cbd5e1 !important;
+}
+
+[data-testid="stSidebar"] .stButton > button *,
+[data-testid="stSidebar"] .stDownloadButton > button * {
+    color: #0f172a !important;
+}
+
+[data-testid="stSidebar"] .stButton > button:hover,
+[data-testid="stSidebar"] .stDownloadButton > button:hover {
+    background-color: #e2e8f0 !important;
+    color: #0f172a !important;
+}
+
+/* Encart Mode Cloud / alertes / info dans la sidebar */
+[data-testid="stSidebar"] [data-testid="stAlert"],
+[data-testid="stSidebar"] .stAlert,
+[data-testid="stSidebar"] [data-baseweb="notification"] {
+    background-color: #eff6ff !important;
+    background-image: none !important;
+    color: #0f172a !important;
+    border: 1px solid #bfdbfe !important;
+}
+
+[data-testid="stSidebar"] [data-testid="stAlert"] *,
+[data-testid="stSidebar"] .stAlert * {
+    color: #0f172a !important;
+}
+
+/* Zone d'upload d'image dans la sidebar */
+[data-testid="stSidebar"] [data-testid="stFileUploader"] section,
+[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] {
     background-color: #f8fafc !important;
     background-image: none !important;
     color: #0f172a !important;
+    border: 1px dashed #94a3b8 !important;
 }
 
-[data-testid="stSidebar"] {
-    background-color: #ffffff !important;
-    border-right: 1px solid #e2e8f0 !important;
-}
-
-/* Supprimer les points noirs (puces de liste) sur radios, checkboxes et listes */
-ul, ol, li,
-[data-testid="stRadio"] ul,
-[data-testid="stRadio"] li,
-[data-testid="stCheckbox"] ul,
-[data-testid="stCheckbox"] li {
-    list-style: none !important;
-    list-style-type: none !important;
-}
-
-ul ::marker,
-ol ::marker,
-li::marker {
-    content: none !important;
-    display: none !important;
-    color: transparent !important;
-}
-
-/* Rendre lisibles les noms des fonctionnalités, labels et onglets */
-label,
-[data-testid="stWidgetLabel"],
-[data-testid="stWidgetLabel"] p,
-[data-testid="stWidgetLabel"] span,
-[data-testid="stMarkdownContainer"] p,
-[data-testid="stMarkdownContainer"] span,
-[data-testid="stSidebar"] label,
-[data-testid="stSidebar"] p,
-[data-testid="stSidebar"] span {
+[data-testid="stSidebar"] [data-testid="stFileUploader"] section *,
+[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] * {
     color: #0f172a !important;
-    opacity: 1 !important;
-}
-
-/* Onglets : actifs et inactifs bien lisibles */
-button[data-baseweb="tab"],
-button[data-baseweb="tab"] p,
-button[data-baseweb="tab"] span,
-.stTabs [role="tab"],
-.stTabs [role="tab"] p {
-    color: #334155 !important;
-    opacity: 1 !important;
-}
-
-button[data-baseweb="tab"][aria-selected="true"],
-button[data-baseweb="tab"][aria-selected="true"] p,
-.stTabs [role="tab"][aria-selected="true"] {
-    color: #0f172a !important;
-    font-weight: 600 !important;
-}
-
-/* En-tête Hermès */
-.hermes-header,
-div.hermes-header,
-[data-testid="stMainBlockContainer"] .hermes-header {
-    background-color: #ffffff !important;
-    background-image: none !important;
-    color: #0f172a !important;
-    border: 1px solid #cbd5e1 !important;
-    border-radius: 14px !important;
-    box-shadow: none !important;
-}
-
-.hermes-header h1,
-.hermes-header p,
-.hermes-header * {
-    color: #0f172a !important;
-}
-
-/* Barre de chat en bas */
-[data-testid="stChatInput"],
-[data-testid="stChatInput"] > div,
-[data-testid="stChatInput"] > div > div {
-    background-color: #ffffff !important;
-    background-image: none !important;
-    border: 1px solid #cbd5e1 !important;
-    box-shadow: none !important;
-}
-
-/* Champs de saisie */
-input[type="password"],
-input[type="text"],
-textarea,
-[data-baseweb="input"] > div {
-    background-color: #ffffff !important;
-    color: #0f172a !important;
-    border-color: #cbd5e1 !important;
 }
