@@ -6,7 +6,6 @@ def afficher_hero_hermes(mode_label: str = "Local", nb_fichiers: int = 0, style_
         f"""
         <div class="hermes-hero-box">
             <div class="hermes-orb-3d"></div>
-            <div class="hermes-orb-3d" aria-hidden="true"></div>
             <h1 class="hermes-hero-title">Salut, qu'est-ce qu'on fait ?</h1>
             <div class="hermes-hero-sub">
                 Pose une question, cherche sur le Web, explore tes documents ou crée un fichier.
