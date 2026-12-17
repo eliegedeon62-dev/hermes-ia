@@ -59,23 +59,60 @@ from rag_store import (
     verifier_et_formater_reponse_pdf,
 )
 
+def _est_environnement_cloud() -> bool:
+    if os.name != "nt" or Path("/mount/src").exists():
+        return True
+    if os.environ.get("STREAMLIT_SHARING_MODE") or os.environ.get("STREAMLIT_RUNTIME_ENV") == "cloud":
+        return True
+    try:
+        if "GEMINI_API_KEY" in st.secrets and str(st.secrets["GEMINI_API_KEY"]).strip():
+            return True
+    except Exception:
+        pass
+    return False
+
+
+EST_CLOUD = _est_environnement_cloud()
+
+
+def _obtenir_cle_api_serveur() -> str:
+    try:
+        if "GEMINI_API_KEY" in st.secrets and str(st.secrets["GEMINI_API_KEY"]).strip():
+            return str(st.secrets["GEMINI_API_KEY"]).strip()
+    except Exception:
+        pass
+    return str(os.environ.get("GEMINI_API_KEY", "") or "").strip()
+
 CONFIG_PATH = Path(r"C:\AgentIA\config_hermes.json")
 MESSAGE_ACCUEIL = "Bonjour, je suis Hermes. Comment puis-je t'aider aujourd'hui ?"
 EXTENSIONS_IMG = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
 APP_VERSION = "1.0"
 
 
+def _chemin_config_actif() -> Path:
+    if not EST_CLOUD:
+        return CONFIG_PATH
+    import tempfile
+    return Path(tempfile.gettempdir()) / "hermes_config_session.json"
+
+
 def charger_config() -> dict:
-    if CONFIG_PATH.exists():
+    cfg_p = _chemin_config_actif()
+    if cfg_p.exists():
         try:
-            return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+            return json.loads(cfg_p.read_text(encoding="utf-8"))
         except Exception:
             return {}
     return {}
 
 
 def sauvegarder_config(cfg: dict) -> None:
-    CONFIG_PATH.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+    try:
+        cfg_p = _chemin_config_actif()
+        cfg_p.parent.mkdir(parents=True, exist_ok=True)
+        cfg_p.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
 
 
 def lire_presse_papier_windows() -> str:
@@ -181,36 +218,25 @@ st.markdown(
     .block-container,
     section.main .block-container,
     [data-testid="stMainBlockContainer"] {
-        padding-bottom: 8rem !important;
+        padding-bottom: 6rem !important;
     }
     [data-testid="stBottom"],
     [data-testid="stBottom"] > div,
     [data-testid="stChatInput"],
     .stChatInput {
-        position: fixed !important;
-        bottom: 1rem !important;
-        left: 17.5rem !important;
-        right: 1.5rem !important;
-        width: auto !important;
+        position: relative !important;
+        bottom: auto !important;
+        left: auto !important;
+        right: auto !important;
+        width: 100% !important;
         max-width: 920px !important;
         margin-left: auto !important;
         margin-right: auto !important;
-        z-index: 999 !important;
-        background: transparent !important;
+        z-index: 50 !important;
     }
     [data-testid="stChatInput"] > div,
     .stChatInput > div {
         border-radius: 14px !important;
-    }
-    @media (max-width: 900px) {
-        [data-testid="stBottom"],
-        [data-testid="stBottom"] > div,
-        [data-testid="stChatInput"],
-        .stChatInput {
-            left: 1rem !important;
-            right: 1rem !important;
-            bottom: 0.8rem !important;
-        }
     }
     </style>
     ''',
@@ -259,11 +285,23 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-conn_db = init_db(DB_PATH)
-try:
-    init_memoire_table(conn_db)
-except Exception:
-    pass
+def _initialiser_base_securisee():
+    try:
+        c = init_db(DB_PATH)
+        init_memoire_table(c)
+        return c
+    except Exception:
+        import tempfile
+        fallback_db = str(Path(tempfile.gettempdir()) / "hermes_cloud_temp.sqlite")
+        c = init_db(fallback_db)
+        try:
+            init_memoire_table(c)
+        except Exception:
+            pass
+        return c
+
+
+conn_db = _initialiser_base_securisee()
 
 cfg_utilisateur = charger_config()
 
@@ -294,7 +332,12 @@ if "scan_token" not in st.session_state:
 
 @st.cache_data(show_spinner=False)
 def charger_index_fichiers(token: int) -> list[str]:
-    return scanner_fichiers_rapide()
+    if EST_CLOUD:
+        return []
+    try:
+        return scanner_fichiers_rapide()
+    except Exception:
+        return []
 
 
 fichiers_trouves = charger_index_fichiers(st.session_state.scan_token)
@@ -374,26 +417,34 @@ with st.sidebar:
 
     st.divider()
 
-    mode_choisi = st.radio(
-        "Mode de fonctionnement",
-        ["Local (Hors ligne - Ollama)", "Cloud (Consentement requis)"],
-    )
-    utiliser_cloud = mode_choisi.startswith("Cloud")
-    autoriser_cloud = True
-    cle_api_saisie = cfg_utilisateur.get("gemini_api_key", os.environ.get("GEMINI_API_KEY", ""))
-
-    if utiliser_cloud:
-        autoriser_cloud = st.checkbox("Autoriser l'envoi du texte extrait vers le Cloud", value=True)
-        nouvelle_cle = st.text_input(
-            "Clé API Gemini personnelle",
-            value=cle_api_saisie,
-            type="password",
-            placeholder="AIza...",
+    cle_serveur = _obtenir_cle_api_serveur()
+    if EST_CLOUD:
+        utiliser_cloud = True
+        autoriser_cloud = True
+        cle_api_saisie = cle_serveur or cfg_utilisateur.get("gemini_api_key", "")
+        st.info("Mode Cloud actif (accès partagé sans saisie de clé API).")
+    else:
+        mode_choisi = st.radio(
+            "Mode de fonctionnement",
+            ["Local (Hors ligne - Ollama)", "Cloud (Consentement requis)"],
         )
-        if nouvelle_cle != cle_api_saisie:
-            cfg_utilisateur["gemini_api_key"] = nouvelle_cle.strip()
-            sauvegarder_config(cfg_utilisateur)
-            cle_api_saisie = nouvelle_cle.strip()
+        utiliser_cloud = mode_choisi.startswith("Cloud")
+        autoriser_cloud = True
+        cle_api_saisie = cle_serveur or cfg_utilisateur.get("gemini_api_key", "")
+
+        if utiliser_cloud:
+            autoriser_cloud = st.checkbox("Autoriser l'envoi du texte extrait vers le Cloud", value=True)
+            if not cle_serveur:
+                nouvelle_cle = st.text_input(
+                    "Clé API Gemini personnelle",
+                    value=cle_api_saisie,
+                    type="password",
+                    placeholder="AIza...",
+                )
+                if nouvelle_cle != cle_api_saisie:
+                    cfg_utilisateur["gemini_api_key"] = nouvelle_cle.strip()
+                    sauvegarder_config(cfg_utilisateur)
+                    cle_api_saisie = nouvelle_cle.strip()
 
     autoriser_actions = st.checkbox("Autoriser les actions sur les fichiers", value=True)
 
@@ -418,25 +469,26 @@ with st.sidebar:
         use_container_width=True,
     )
 
-    st.divider()
-    with st.expander("Accès actif et dossiers", expanded=False):
-        st.caption(f"Périmètre actif ({len(fichiers_trouves)} fichiers)")
-        for d in dossiers_surveilles():
-            libelle = (
-                "Bureau"
-                if d.name.lower() == "desktop"
-                else (
-                    "Images"
-                    if d.name.lower() == "pictures"
-                    else ("Téléchargements" if d.name.lower() == "downloads" else d.name)
+    if not EST_CLOUD:
+        st.divider()
+        with st.expander("Accès actif et dossiers", expanded=False):
+            st.caption(f"Périmètre actif ({len(fichiers_trouves)} fichiers)")
+            for d in dossiers_surveilles():
+                libelle = (
+                    "Bureau"
+                    if d.name.lower() == "desktop"
+                    else (
+                        "Images"
+                        if d.name.lower() == "pictures"
+                        else ("Téléchargements" if d.name.lower() == "downloads" else d.name)
+                    )
                 )
-            )
-            st.write(f"- {libelle}")
+                st.write(f"- {libelle}")
 
-    if st.button("Actualiser l'index", use_container_width=True):
-        st.session_state.scan_token += 1
-        charger_index_fichiers.clear()
-        st.rerun()
+        if st.button("Actualiser l'index", use_container_width=True):
+            st.session_state.scan_token += 1
+            charger_index_fichiers.clear()
+            st.rerun()
 
     if not utiliser_cloud and st.button("Libérer mémoire Ollama", use_container_width=True):
         try:
@@ -533,63 +585,11 @@ with onglet_assistant:
     for _idx_m, msg in enumerate(_msgs_aff):
         with st.chat_message(msg["role"]):
             st.markdown(msg["content"])
-            if msg.get("role") == "assistant":
-                bouton_lecture_vocale_securise(msg.get("content", ""), f"tts_v3_{id(msg)}")
-            if msg.get("role") == "assistant" and _idx_m == len(_msgs_aff) - 1:
-                if st.button("?? Lire ? haute voix", key=f"tts_hermes_{_idx_m}"):
-                    from outils_hermes import lire_texte_a_haute_voix
-                    _ok_v, _msg_v = lire_texte_a_haute_voix(msg.get("content", ""))
-                    if _ok_v:
-                        st.toast(_msg_v)
-                    else:
-                        st.warning(_msg_v)
-with onglet_docs:
-    import io
-
-    st.subheader("Importer des documents (session en ligne)")
-    st.caption(
-        "Les fichiers importés restent uniquement dans ta session actuelle et ne sont pas enregistrés sur le serveur."
-    )
-
-    docs_cloud = st.file_uploader(
-        "Choisis un ou plusieurs fichiers (TXT, MD, PDF, DOCX)",
-        type=["txt", "md", "pdf", "docx"],
-        accept_multiple_files=True,
-        key="docs_cloud_upload",
-    )
-
-    st.session_state.setdefault("docs_cloud_texte", {})
-
-    if docs_cloud:
-        for f in docs_cloud:
-            ext = f.name.rsplit(".", 1)[-1].lower()
-            texte = ""
-            if ext in ("txt", "md"):
-                texte = f.getvalue().decode("utf-8", errors="ignore")
-            elif ext == "pdf":
+            if msg.get("role") == "assistant" and not EST_CLOUD:
                 try:
-                    from pypdf import PdfReader
-
-                    lecteur = PdfReader(io.BytesIO(f.getvalue()))
-                    texte = "\n".join((p.extract_text() or "") for p in lecteur.pages)
-                except Exception as e:
-                    texte = f"[Erreur lecture PDF : {e}]"
-            elif ext == "docx":
-                try:
-                    from docx import Document
-
-                    doc = Document(io.BytesIO(f.getvalue()))
-                    texte = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
-                except Exception as e:
-                    texte = f"[Erreur lecture DOCX : {e}]"
-            st.session_state["docs_cloud_texte"][f.name] = texte
-
-    if st.session_state["docs_cloud_texte"]:
-        st.success(f"{len(st.session_state['docs_cloud_texte'])} document(s) chargé(s) en mémoire.")
-        for nom_doc, contenu_doc in st.session_state["docs_cloud_texte"].items():
-            with st.expander(f"📄 {nom_doc} ({len(contenu_doc)} caractères)"):
-                st.text(contenu_doc[:2000] + ("..." if len(contenu_doc) > 2000 else ""))
-
+                    bouton_lecture_vocale_securise(msg.get("content", ""), f"tts_v3_{id(msg)}")
+                except Exception:
+                    pass
     _hermes_scroll_bas()
     invite = st.chat_input("Écris ta demande à Hermes IA...")
     if invite:
@@ -936,6 +936,24 @@ with onglet_docs:
                             pages_ref = nums_rapides
                             contexte_direct = f"Document : {premier_pdf}\nExtrait : {source_brut_ref}"
 
+                docs_session_actifs = st.session_state.get("docs_cloud_texte", {})
+                if not contexte_direct and docs_session_actifs:
+                    extraits_sess = []
+                    total_chars_sess = 0
+                    for nom_s, txt_s in docs_session_actifs.items():
+                        if not txt_s:
+                            continue
+                        dispo_s = min(len(txt_s), max(500, limite_ctx - total_chars_sess))
+                        if dispo_s <= 0:
+                            break
+                        extraits_sess.append(f"[Document session : {nom_s}]\n{txt_s[:dispo_s]}")
+                        total_chars_sess += dispo_s
+                        if total_chars_sess >= limite_ctx:
+                            break
+                    if extraits_sess:
+                        contexte_direct = "Documents importés dans la session en cours :\n\n" + "\n\n".join(extraits_sess)
+                        source_brut_ref = contexte_direct
+
                 ignorer_docs = image_pil_active is not None and not re.search(
                     r"(?i)\b(cours|document|pdf|fichier|page|chapitre)\b", invite
                 )
@@ -1010,6 +1028,54 @@ with onglet_docs:
         st.rerun()
 
 with onglet_docs:
+    import io
+
+    st.subheader("Importer des documents (session en ligne)")
+    st.caption(
+        "Les fichiers importés restent uniquement dans ta session actuelle et ne sont pas enregistrés sur le serveur."
+    )
+
+    docs_cloud = st.file_uploader(
+        "Choisis un ou plusieurs fichiers (TXT, MD, PDF, DOCX)",
+        type=["txt", "md", "pdf", "docx"],
+        accept_multiple_files=True,
+        key="docs_cloud_upload",
+    )
+
+    st.session_state.setdefault("docs_cloud_texte", {})
+
+    if docs_cloud:
+        for f in docs_cloud:
+            ext = f.name.rsplit(".", 1)[-1].lower()
+            texte = ""
+            if ext in ("txt", "md"):
+                texte = f.getvalue().decode("utf-8", errors="ignore")
+            elif ext == "pdf":
+                try:
+                    from pypdf import PdfReader
+
+                    lecteur = PdfReader(io.BytesIO(f.getvalue()))
+                    texte = "\n".join((p.extract_text() or "") for p in lecteur.pages)
+                except Exception as e:
+                    texte = f"[Erreur lecture PDF : {e}]"
+            elif ext == "docx":
+                try:
+                    from docx import Document
+
+                    doc = Document(io.BytesIO(f.getvalue()))
+                    texte = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
+                except Exception as e:
+                    texte = f"[Erreur lecture DOCX : {e}]"
+            st.session_state["docs_cloud_texte"][f.name] = texte
+
+    if st.session_state["docs_cloud_texte"]:
+        st.success(f"{len(st.session_state['docs_cloud_texte'])} document(s) chargé(s) en mémoire.")
+        for nom_doc, contenu_doc in st.session_state["docs_cloud_texte"].items():
+            with st.expander(f"📄 {nom_doc} ({len(contenu_doc)} caractères)"):
+                st.text(contenu_doc[:2000] + ("..." if len(contenu_doc) > 2000 else ""))
+
+
+with onglet_docs:
     sel_nom = st.selectbox("Fichiers trouvés (par nom)", noms_filtres if noms_filtres else ["Aucun résultat"])
     col_btn, _ = st.columns([1, 4])
     with col_btn:
@@ -1022,7 +1088,12 @@ with onglet_docs:
                     st.error(str(exc))
 
     st.divider()
-    pdf_cible = st.selectbox("Document PDF", pdfs_disponibles if pdfs_disponibles else ["Aucun PDF détecté"])
+    _docs_sess_noms = list(st.session_state.get("docs_cloud_texte", {}).keys())
+    _options_docs_sb = _docs_sess_noms + [p for p in pdfs_disponibles if p not in _docs_sess_noms]
+    pdf_cible = st.selectbox(
+        "Document",
+        _options_docs_sb if _options_docs_sb else ["Aucun document détecté"],
+    )
 
     with st.expander("Paramètres de lecture et d'indexation", expanded=False):
         c_p1, c_p2, c_p3 = st.columns(3)
@@ -1033,7 +1104,28 @@ with onglet_docs:
     c_act1, c_act2 = st.columns(2)
     with c_act1:
         if st.button("Résumer ce document", use_container_width=True):
-            if pdf_cible in mapping_noms:
+            docs_sess = st.session_state.get("docs_cloud_texte", {})
+            if pdf_cible in docs_sess:
+                try:
+                    texte_brut = docs_sess[pdf_cible][: int(max_car)]
+                    prompt_res = (
+                        f"Résume de façon claire et structurée ce document ({pdf_cible}) :\n\n{texte_brut}"
+                    )
+                    with st.spinner("Résumé en cours..."):
+                        res = (
+                            generer_texte_cloud(prompt_res, cle_api_saisie, MODELE_CLOUD)
+                            if (utiliser_cloud and autoriser_cloud)
+                            else generer_texte_local(prompt_res, MODELE_LOCAL)
+                        )
+                    st.session_state.resumes_session[pdf_cible] = {
+                        "resume": res,
+                        "extrait": texte_brut[:12000],
+                        "pages": [],
+                    }
+                    st.markdown(res)
+                except Exception as exc:
+                    st.error(f"Erreur résumé : {exc}")
+            elif pdf_cible in mapping_noms:
                 try:
                     pages = extraire_texte_pdf_pages(
                         mapping_noms[pdf_cible], int(p_debut), int(p_fin), int(max_car)
@@ -1093,7 +1185,13 @@ with onglet_docs:
                         f"Question : {question_doc.strip()}\n"
                         "Cite les numéros de page [Page X]."
                     )
-                elif pdf_cible in mapping_noms:
+                elif pdf_cible in st.session_state.get("docs_cloud_texte", {}):
+                    ext_cible = st.session_state["docs_cloud_texte"][pdf_cible][:limite_q]
+                    pages_cible = []
+                    prompt_q = (
+                        f"Document : {pdf_cible}\nExtrait : {ext_cible}\n\n"
+                        f"Question : {question_doc.strip()}"
+                    )
                     ext_cible, pages_cible = construire_contexte_rapide_pdf(
                         mapping_noms[pdf_cible], int(p_debut), int(p_fin), limite_q
                     )
